@@ -1,0 +1,348 @@
+import pandas as pd
+import csv
+from datetime import datetime
+import os
+import matplotlib.pyplot as plt
+
+class HabitTracker:
+    def __init__(self, csv_file='habits.csv'):
+        self.csv_file = csv_file
+        self.habits = [
+            'Exercise', 'Reading', 'Meditation', 'Drink Water (8 glasses)',
+            'Sleep 8+ hours', 'Healthy Eating', 'Study/Learning'
+        ]
+        self.setup_csv()
+
+    def setup_csv(self):
+        """Initialize CSV file if it doesn't exist"""
+        if not os.path.exists(self.csv_file):
+            header = ['Date'] + self.habits
+            with open(self.csv_file, 'w', newline='') as file:
+                writer = csv.writer(file)
+                writer.writerow(header)
+            print(f"Created new habit tracker file: {self.csv_file}")
+
+    
+    def load_data(self):
+        """Load existing data from CSV"""
+        try:
+            df = pd.read_csv(self.csv_file)
+            df['Date'] = pd.to_datetime(df['Date'])
+            return df
+        except (FileNotFoundError, pd.errors.EmptyDataError):
+            return pd.DataFrame(columns=['Date'] + self.habits)
+    
+    def save_data(self, df):
+        """Save data to CSV"""
+        df.to_csv(self.csv_file, index=False)
+    
+    def add_daily_entry(self):
+        """Add or update today's habit tracking"""
+        today = datetime.now().strftime('%Y-%m-%d')
+        df = self.load_data()
+        
+        print(f"\n📅 Habit Tracker for {today}")
+        print("=" * 40)
+        
+        # Check if today's entry already exists
+        today_exists = False
+        if not df.empty:
+            today_exists = any(df['Date'].dt.strftime('%Y-%m-%d') == today)
+        
+        if today_exists:
+            print("⚠️  Entry for today already exists. Updating...")
+            df = df[df['Date'].dt.strftime('%Y-%m-%d') != today]
+        
+        # Create new entry
+        new_entry = {'Date': today}
+        
+        print("\nFor each habit, enter:")
+        print("✅ 'y' or '1' if completed")
+        print("❌ 'n' or '0' if not completed")
+        print("⏭️  Press Enter to skip\n")
+        
+        for i, habit in enumerate(self.habits, 1):
+            while True:
+                response = input(f"{i}. {habit}: ").lower().strip()
+                
+                if response in ['y', '1', 'yes']:
+                    new_entry[habit] = 1
+                    break
+                elif response in ['n', '0', 'no']:
+                    new_entry[habit] = 0
+                    break
+                elif response == '':
+                    new_entry[habit] = 0  # Default to not completed
+                    break
+                else:
+                    print("   Please enter 'y' for yes, 'n' for no, or press Enter to skip")
+        
+        # Add new entry to dataframe
+        new_df = pd.DataFrame([new_entry])
+        new_df['Date'] = pd.to_datetime(new_df['Date'])
+        df = pd.concat([df, new_df], ignore_index=True)
+        
+        # Save to CSV
+        self.save_data(df)
+        print(f"\n✅ Habits saved successfully for {today}!")
+    
+    def create_pie_chart(self, habit_stats):
+        """Create and display pie chart for habit completion rates"""
+        try:
+            # Prepare data for pie chart
+            habits = list(habit_stats.keys())
+            percentages = [stats['percentage'] for stats in habit_stats.values()]
+            
+            # Create figure with subplots
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 7))
+            
+            # Pie chart 1: Overall completion rates
+            colors = plt.cm.Set3(range(len(habits)))
+            wedges, texts, autotexts = ax1.pie(percentages, labels=habits, autopct='%1.1f%%', 
+                                              startangle=90, colors=colors)
+            ax1.set_title('📊 Habit Completion Rates', fontsize=14, fontweight='bold')
+            
+            # Make percentage text more readable
+            for autotext in autotexts:
+                autotext.set_color('white')
+                autotext.set_fontweight('bold')
+            
+            # Pie chart 2: Completion status (Good vs Needs Improvement)
+            good_habits = sum(1 for p in percentages if p >= 70)
+            average_habits = sum(1 for p in percentages if 40 <= p < 70)
+            poor_habits = sum(1 for p in percentages if p < 40)
+            
+            status_labels = []
+            status_values = []
+            status_colors = []
+            
+            if good_habits > 0:
+                status_labels.append(f'Good (≥70%)\n{good_habits} habits')
+                status_values.append(good_habits)
+                status_colors.append('#4CAF50')  # Green
+            
+            if average_habits > 0:
+                status_labels.append(f'Average (40-69%)\n{average_habits} habits')
+                status_values.append(average_habits)
+                status_colors.append('#FF9800')  # Orange
+            
+            if poor_habits > 0:
+                status_labels.append(f'Needs Work (<40%)\n{poor_habits} habits')
+                status_values.append(poor_habits)
+                status_colors.append('#F44336')  # Red
+            
+            if status_values:
+                ax2.pie(status_values, labels=status_labels, autopct='%1.0f', 
+                       startangle=90, colors=status_colors)
+                ax2.set_title('🎯 Habit Performance Categories', fontsize=14, fontweight='bold')
+            
+            plt.tight_layout()
+            plt.savefig('habit_progress_chart.png', dpi=300, bbox_inches='tight')
+            plt.show()
+            print("📈 Pie chart saved as 'habit_progress_chart.png'")
+            
+        except Exception as e:
+            print(f"⚠️  Could not create pie chart: {e}")
+            print("💡 Make sure matplotlib is installed: pip install matplotlib")
+
+    def view_progress(self):
+        """Display progress statistics with pie chart"""
+        df = self.load_data()
+        
+        if df.empty:
+            print("\n❌ No data found. Please add some entries first!")
+            return
+        
+        print("\n📊 HABIT PROGRESS SUMMARY")
+        print("=" * 50)
+        
+        # Overall completion rates
+        habit_stats = {}
+        for habit in self.habits:
+            if habit in df.columns:
+                completed = df[habit].sum()
+                total = len(df)
+                percentage = (completed / total * 100) if total > 0 else 0
+                habit_stats[habit] = {
+                    'completed': completed,
+                    'total': total,
+                    'percentage': percentage
+                }
+        
+        print("🎯 Overall Completion Rates:")
+        print("-" * 30)
+        for habit, stats in habit_stats.items():
+            status_emoji = "🟢" if stats['percentage'] >= 70 else "🟡" if stats['percentage'] >= 40 else "🔴"
+            print(f"{status_emoji} {habit:<23}: {stats['completed']}/{stats['total']} ({stats['percentage']:.1f}%)")
+        
+        # Recent streak analysis
+        print(f"\n🔥 Recent Activity (Last 7 days):")
+        print("-" * 30)
+        recent_df = df.tail(7)
+        for _, row in recent_df.iterrows():
+            date_str = row['Date'].strftime('%Y-%m-%d')
+            completed_today = sum([row[habit] for habit in self.habits if habit in row and pd.notna(row[habit])])
+            total_habits = len(self.habits)
+            completion_rate = (completed_today / total_habits * 100) if total_habits > 0 else 0
+            day_emoji = "🔥" if completion_rate >= 80 else "👍" if completion_rate >= 60 else "📈"
+            print(f"{day_emoji} {date_str}: {completed_today}/{total_habits} habits ({completion_rate:.0f}%)")
+        
+        # Generate pie chart
+        print(f"\n📊 Generating visual progress chart...")
+        self.create_pie_chart(habit_stats)
+    
+    def view_detailed_history(self):
+        """Show detailed day-by-day history"""
+        df = self.load_data()
+        
+        if df.empty:
+            print("\n❌ No data found. Please add some entries first!")
+            return
+        
+        print("\n📈 DETAILED HABIT HISTORY")
+        print("=" * 50)
+        
+        # Display last 10 entries
+        recent_df = df.tail(10).copy()
+        recent_df['Date'] = recent_df['Date'].dt.strftime('%Y-%m-%d')
+        
+        print("Last 10 entries:")
+        print(recent_df.to_string(index=False))
+    
+    def generate_report(self):
+        """Generate a comprehensive habit report"""
+        df = self.load_data()
+        
+        if df.empty:
+            print("\n❌ No data found. Please add some entries first!")
+            return
+        
+        print("\n📑 COMPREHENSIVE HABIT REPORT")
+        print("=" * 50)
+        
+        # Date range
+        start_date = df['Date'].min().strftime('%Y-%m-%d')
+        end_date = df['Date'].max().strftime('%Y-%m-%d')
+        total_days = len(df)
+        
+        print(f"📅 Tracking Period: {start_date} to {end_date}")
+        print(f"📊 Total Days Tracked: {total_days}")
+        
+        # Best and worst habits
+        habit_percentages = {}
+        for habit in self.habits:
+            if habit in df.columns:
+                percentage = (df[habit].sum() / len(df) * 100) if len(df) > 0 else 0
+                habit_percentages[habit] = percentage
+        
+        if habit_percentages:
+            best_habit = max(habit_percentages, key=habit_percentages.get)
+            worst_habit = min(habit_percentages, key=habit_percentages.get)
+            
+            print(f"\n🏆 Best Habit: {best_habit} ({habit_percentages[best_habit]:.1f}%)")
+            print(f"⚠️  Needs Improvement: {worst_habit} ({habit_percentages[worst_habit]:.1f}%)")
+        
+        # Calculate streaks
+        print(f"\n🔥 Current Streaks:")
+        for habit in self.habits:
+            if habit in df.columns:
+                streak = self.calculate_current_streak(df, habit)
+                print(f"   {habit}: {streak} days")
+    
+    def calculate_current_streak(self, df, habit):
+        """Calculate current streak for a specific habit"""
+        if df.empty or habit not in df.columns:
+            return 0
+        
+        streak = 0
+        for i in range(len(df) - 1, -1, -1):
+            if df.iloc[i][habit] == 1:
+                streak += 1
+            else:
+                break
+        return streak
+    
+    def export_data(self):
+        """Export data in different formats"""
+        df = self.load_data()
+        
+        if df.empty:
+            print("\n❌ No data found to export!")
+            return
+        
+        try:
+            # Export to Excel if xlsxwriter is available
+            excel_file = 'habit_tracker_export.xlsx'
+            df.to_excel(excel_file, index=False)
+            print(f"✅ Data exported to {excel_file}")
+        except ImportError:
+            print("📝 Excel export not available. Data is already saved in CSV format.")
+        
+        # Create a summary file
+        summary_file = 'habit_summary.txt'
+        with open(summary_file, 'w') as f:
+            f.write("PERSONAL HABIT TRACKER SUMMARY\n")
+            f.write("=" * 40 + "\n\n")
+            
+            for habit in self.habits:
+                if habit in df.columns:
+                    completed = df[habit].sum()
+                    total = len(df)
+                    percentage = (completed / total * 100) if total > 0 else 0
+                    f.write(f"{habit}: {completed}/{total} ({percentage:.1f}%)\n")
+        
+        print(f"✅ Summary exported to {summary_file}")
+    
+    def display_menu(self):
+        """Display main menu"""
+        print("\n🎯 PERSONAL HABIT TRACKER")
+        print("=" * 30)
+        print("1. 📝 Add Today's Habits")
+        print("2. 📊 View Progress Summary (with Pie Chart)")
+        print("3. 📈 View Detailed History")
+        print("4. 📑 Generate Full Report")
+        print("5. 💾 Export Data")
+        print("6. 🚪 Exit")
+        print("-" * 30)
+    
+    def run(self):
+        """Main program loop"""
+        print("🌟 Welcome to your Personal Habit Tracker!")
+        print(f"📋 Tracking these habits: {', '.join(self.habits)}")
+        
+        while True:
+            self.display_menu()
+            
+            try:
+                choice = input("Choose an option (1-6): ").strip()
+                
+                if choice == '1':
+                    self.add_daily_entry()
+                elif choice == '2':
+                    self.view_progress()
+                elif choice == '3':
+                    self.view_detailed_history()
+                elif choice == '4':
+                    self.generate_report()
+                elif choice == '5':
+                    self.export_data()
+                elif choice == '6':
+                    print("\n👋 Thank you for using Personal Habit Tracker!")
+                    print("💪 Keep building those great habits!")
+                    break
+                else:
+                    print("❌ Invalid choice. Please enter 1-6.")
+                
+                input("\nPress Enter to continue...")
+                
+            except KeyboardInterrupt:
+                print("\n\n👋 Goodbye! Keep up the great work with your habits!")
+                break
+            except Exception as e:
+                print(f"❌ An error occurred: {e}")
+                input("Press Enter to continue...")
+
+# Run the habit tracker
+if __name__ == "__main__":
+    tracker = HabitTracker()
+    tracker.run()
